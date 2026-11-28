@@ -2453,7 +2453,8 @@ function renderKpiPersonalTable() {
 
 // ============================================================
 // 個人ランキング（2026-10-08〜 分析シート「提案ファネル」タブをミラー）
-//   提案→トライアル実施→成約 の施術者別ファネル。並びはシートどおり（提案あり件数の降順）。
+//   施術者別の提案数と、行動計画の目標に対する達成度。並びはシートどおり（提案あり件数の降順）。
+//   2026-11-28 竹中指示: 提案だけに絞る（実行・成約・成約率・集計中は出さない。分析シート「提案ファネル」には残る）。
 //   旧「個人ランキング」タブ（売上順）は各院ページの個人カード（個人予算）で引き続き使う。
 // ============================================================
 let kpiPersonalGrid = null;
@@ -2618,51 +2619,61 @@ function renderPersonalRanking() {
     if (a === '院 合計' || a === '全社') { totals.push(g[i]); continue; }
     rows.push(g[i]);
   }
-  // 列: 0施術者 1院 2担当来院 3判定可能行 4入力率 5提案あり 6提案率 7実行 8実行率 9成約 10成約率(÷提案) 11成約率(÷実施) 12提案内訳 13集計中
+  // 列: 0施術者 1院 2担当来院 3判定可能行 4入力率 5提案あり 6提案率（7以降の実行・成約・集計中は表示しない 2026-11-28 竹中指示）
+  // 目標＝各自の育成シート「N月 行動計画」の提案の月間目標（kpiPlan: [氏名, 目標×5, 実績×5]。提案の目標は1列目）。
+  //   行動計画の月が提案ファネルの月と違うとき・計画が無い人は「—」。
   const d = v => (v == null || String(v).trim() === '') ? '—' : String(v);
-  let html = `<div class="kpi-note" style="margin-bottom:8px">${monthLabel}${upd ? `　📡 更新 ${upd}` : ''}</div>
-  <div class="kpi-note" style="margin-bottom:8px">入力率＝担当した来院のうち日計表の「提案」列を入力した割合（「提案なし」も入力済み。空欄だけが未入力）／提案率＝提案あり÷入力済みの来院／実行＝提案から30日以内に同じ患者へトライアルを実施した件数（自費①〜④に「トライアル○○」を入力した来院）／実行率＝実行÷提案あり／成約＝提案から30日以内に対応する商品を購入した件数／成約率＝成約÷提案あり／集計中＝30日未経過で未成約</div>`;
+  const goals = {};
+  const planMonth = String(((kpiPlan && kpiPlan[0]) || [])[3] || '').trim();
+  if (kpiPlan && planMonth && monthLabel.includes('年' + planMonth)) {
+    for (let i = 2; i < kpiPlan.length; i++) {
+      const r = kpiPlan[i] || [];
+      const n = parseFloat(String(r[1] == null ? '' : r[1]).replace(/,/g, ''));
+      if (r[0] && n > 0) goals[String(r[0]).trim()] = n;
+    }
+  }
+  const goalCells = (teian, goal) => {
+    if (!goal) return '<td>—</td><td>—</td>';
+    const pct = Math.round((parseFloat(String(teian).replace(/,/g, '')) || 0) / goal * 100);
+    return `<td>${goal}</td><td class="rank-sales">${pct}%</td>`;
+  };
+  let html = `<div class="kpi-note" style="margin-bottom:8px">${monthLabel.replace(/（.*$/, '')}${upd ? `　📡 更新 ${upd}` : ''}</div>
+  <div class="kpi-note" style="margin-bottom:8px">提案＝日計表の「提案」列に入れた件数／目標＝社員旅行で決めた行動計画の月間目標／達成度＝提案÷目標／提案率＝提案÷入力済みの来院／入力率＝担当した来院のうち「提案」列を入力した割合（「提案なし」も入力済み。空欄だけが未入力）</div>`;
   html += `<div class="rank-table-wrap"><table class="rank-table">
     <thead><tr>
-      <th>順位</th><th>施術者</th><th>院</th><th>担当来院</th><th>入力率</th>
-      <th>提案</th><th>提案率</th><th>実行</th><th>実行率</th><th>成約</th><th>成約率</th><th>集計中</th>
+      <th>順位</th><th>施術者</th><th>院</th><th>提案</th><th>目標</th><th>達成度</th>
+      <th>提案率</th><th>担当来院</th><th>入力率</th>
     </tr></thead><tbody>`;
-  let pos = 0;
+  let pos = 0, goalSum = 0;
   rows.forEach(r => {
     const staff = String(r[0] || '').trim();
     if ((CONFIG.KPI.HIDE_STAFF || []).includes(staff)) return;
     pos++;
+    goalSum += goals[staff] || 0;
     const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : String(pos);
     html += `<tr>
       <td class="rank-pos">${medal}</td>
       <td class="rank-name">${staff}</td>
       <td class="rank-clinic">${d(r[1])}</td>
+      <td class="rank-sales">${d(r[5])}</td>
+      ${goalCells(r[5], goals[staff])}
+      <td>${d(r[6])}</td>
       <td>${d(r[2])}</td>
       <td>${d(r[4])}</td>
-      <td class="rank-sales">${d(r[5])}</td>
-      <td class="rank-sales">${d(r[6])}</td>
-      <td>${d(r[7])}</td>
-      <td>${d(r[8])}</td>
-      <td class="rank-sales">${d(r[9])}</td>
-      <td class="rank-sales">${d(r[10])}</td>
-      <td>${d(r[13])}</td>
     </tr>`;
   });
+  // 院 合計は目標を出さない（3院を回る人の目標を院に分けられないため）。全社＝目標のある人の合計
   totals.forEach(r => {
     const a = String(r[0] || '').trim();
     html += `<tr class="rank-total">
       <td></td>
       <td class="rank-name">${a === '全社' ? '全社' : '院 合計'}</td>
       <td class="rank-clinic">${d(r[1])}</td>
+      <td class="rank-sales">${d(r[5])}</td>
+      ${goalCells(r[5], a === '全社' ? goalSum : 0)}
+      <td>${d(r[6])}</td>
       <td>${d(r[2])}</td>
       <td>${d(r[4])}</td>
-      <td class="rank-sales">${d(r[5])}</td>
-      <td class="rank-sales">${d(r[6])}</td>
-      <td>${d(r[7])}</td>
-      <td>${d(r[8])}</td>
-      <td class="rank-sales">${d(r[9])}</td>
-      <td class="rank-sales">${d(r[10])}</td>
-      <td>${d(r[13])}</td>
     </tr>`;
   });
   html += `</tbody></table></div>`;
