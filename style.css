@@ -623,3 +623,8 @@ details.more[open] > summary { margin-bottom: 20px; }
   .pd-val { font-size: 19px; }
   .flow-table.pd-table th, .flow-table.pd-table td { padding: 9px 8px; }
 }
+
+/* 下半期タブ（2026-12-01）: 月ごとの実績の下に予算比を小さく出す */
+.kh-table .kh-pct { display: block; font-size: 11px; color: var(--text-light); font-weight: 400; margin-top: 2px; }
+.kh-table td.kh-live { color: var(--text-light); }
+.kh-table td.kh-avg { font-weight: 700; }

@@ -6,7 +6,7 @@
 <title>みんなの実績</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261105c">
+<link rel="stylesheet" href="style.css?v=20261201a">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -55,6 +55,7 @@
     <div class="nav-tab" data-tab="stock">ストック</div>
     <div class="nav-tab" data-tab="personalRanking">個人ランキング</div>
     <div class="nav-tab" data-tab="gmqf">個人利益（G=MQ-F）</div>
+    <div class="nav-tab" data-tab="kahanki">下半期</div>
   </div>
 
   <!-- 読み込み失敗時のエラー表示（通常は非表示） -->
@@ -173,12 +174,18 @@
     <div id="gmqfBody"></div>
   </div>
 
+  <!-- ====== 下半期（院予算・個人予算と実績 2026-12-01 竹中指示） ====== -->
+  <div id="kahanki" class="section">
+    <div class="section-title"><span class="icon">📅</span> 下半期（7〜12月）の予算と実績</div>
+    <div id="kahankiBody"></div>
+  </div>
+
   <!-- Footer -->
   <div class="footer">&copy; 2026 みんなの実績（社内限定）</div>
 </div>
 
-<script src="config.js?v=20261120a"></script>
+<script src="config.js?v=20261201a"></script>
 <script src="history.js?v=20261029a"></script>
-<script src="app.js?v=20261128a"></script>
+<script src="app.js?v=20261201a"></script>
 </body>
 </html>

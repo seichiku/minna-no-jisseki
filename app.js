@@ -181,11 +181,12 @@ async function loadAllData(credential) {
     __readAt = data.readAt || {};
 
     // 2026-08-28: loadCaseData（旧日報）は廃止＝中継APIから旧日報3シートを外し高速化
-    await Promise.all([loadKpiData(), loadPersonalRanking(), loadRankGrid(), loadGmqf()]);
+    await Promise.all([loadKpiData(), loadPersonalRanking(), loadRankGrid(), loadGmqf(), loadKahanki()]);
     renderDataFresh();   // 売上データの更新時刻（日次達成タブの見出しから。信頼性の可視化 2026-09-14）
     renderKpi();
     renderPersonalRanking();
     renderGmqf();
+    renderKahanki();
     logView('チーム実績');   // 初期表示タブもアクセスログに記録（2026-08-26）
   } catch (err) {
     console.error('Data loading error:', err);
@@ -2764,4 +2765,81 @@ function renderGmqf() {
   html += `</tbody></table></div>
   <div class="kpi-note" style="margin-top:6px">予想稼働率・予想コマ単価＝今月ここまでの累計の値（このペースが月末まで続いた場合）。稼働率＝施術コマ ÷（実労働時間×6コマ）／コマ単価＝個人売上 ÷ コマ数（サブスク消化・検査のコマは除く）。</div>`;
   el.innerHTML = html;
+}
+
+// ============================================================
+// 下半期（2026-12-01 竹中指示）＝分析シート「下半期」タブ（構築GAS kh_build_ が毎時更新）をそのまま表示
+//   列（院・個人とも同じ）: 0名前 1所属院 2月予算 3〜8＝7〜12月 9月平均（確定した月） 10月平均の予算比 11半期予算 12半期実績 13半期達成度
+//   色＝月平均の予算比（🟢100以上／🟡80〜99／🔴79以下＝ほかの表と同じ区切り）。今月（途中）は予算比を出さない。
+// ============================================================
+let kpiKahankiGrid = null;
+let kpiKahankiError = false;
+
+async function loadKahanki() {
+  try {
+    kpiKahankiGrid = await fetchSheet(CONFIG.KPI.ANALYSIS_ID, CONFIG.KPI.KAHANKI_TAB);
+    kpiKahankiError = false;
+  } catch (err) {
+    console.warn('下半期 読込失敗:', err);
+    kpiKahankiError = true;
+  }
+}
+
+function renderKahanki() {
+  const el = document.getElementById('kahankiBody');
+  if (!el) return;
+  if (kpiKahankiError || !kpiKahankiGrid) {
+    el.innerHTML = `<div class="kpi-note">下半期（分析シート）を読み込めませんでした。</div>`;
+    return;
+  }
+  const g = kpiKahankiGrid;
+  const cell = (i, j) => String(((g[i] || [])[j]) == null ? '' : (g[i] || [])[j]).trim();
+  const block = first => {
+    let hi = -1;
+    for (let i = 0; i < g.length; i++) { if (cell(i, 0) === first) { hi = i; break; } }
+    if (hi < 0) return null;
+    const rows = [];
+    for (let i = hi + 1; i < g.length && cell(i, 0); i++) rows.push((g[i] || []).map(x => String(x == null ? '' : x).trim()));
+    return { head: (g[hi] || []).map(x => String(x == null ? '' : x).trim()), rows };
+  };
+  const bc = block('院'), bp = block('施術者');
+  if (!bc || !bp) {
+    el.innerHTML = `<div class="kpi-note">下半期のデータがまだありません（毎時更新）。</div>`;
+    return;
+  }
+  const man = s => (s === '' || s == null) ? '—' : (Math.round(kpiNum(s) / 1000) / 10).toFixed(1) + '万';
+  const pctNum = s => parseFloat(String(s).replace(/[^0-9.\-]/g, '')) || 0;   // 「83.5%」→ 83.5（kpiNum は小数点を落とすので使わない）
+  const bandOf = (r) => /合計$/.test(r[0]) ? 'total' : (r[10] ? paceBand(pctNum(r[10])) : 'gray');
+
+  const cards = b => `<div class="kpi-cards" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">` + b.rows.map(r => {
+    const band = r[10] ? paceBand(pctNum(r[10])) : 'gray';
+    return `<div class="kpi-card budget-${band}"><div class="kpi-card-label">${escHtml(r[0])}</div>
+      <div class="kpi-card-big">${escHtml(r[10] || '—')}</div>
+      <div class="kpi-card-sub">月平均 ${man(r[9])} ／ 月予算 ${man(r[2])}</div></div>`;
+  }).join('') + `</div>`;
+
+  const table = (b, withClinic) => {
+    const h = b.head;
+    let html = `<div class="rank-table-wrap"><table class="rank-table personal-table kh-table"><thead><tr><th>${escHtml(h[0])}</th>${withClinic ? '<th>院</th>' : ''}<th>月予算</th>`;
+    for (let c = 3; c <= 8; c++) html += `<th>${escHtml(h[c])}</th>`;
+    html += `<th>${escHtml(h[9])}</th><th>予算比</th><th>半期の実績 ／ 予算</th><th>半期達成度</th></tr></thead><tbody>`;
+    b.rows.forEach(r => {
+      const bud = kpiNum(r[2]);
+      html += `<tr class="rank-${bandOf(r)}"><td class="rank-name">${escHtml(r[0])}</td>${withClinic ? `<td class="rank-clinic">${escHtml(r[1])}</td>` : ''}<td>${man(r[2])}</td>`;
+      for (let c = 3; c <= 8; c++) {
+        const live = /途中/.test(h[c]);
+        const p = (!live && r[c] && bud > 0) ? Math.round(kpiNum(r[c]) / bud * 100) + '%' : '';
+        html += `<td${live ? ' class="kh-live"' : ''}>${man(r[c])}${p ? `<span class="kh-pct">${p}</span>` : ''}</td>`;
+      }
+      html += `<td class="kh-avg">${man(r[9])}</td><td class="rank-sales kh-avg">${escHtml(r[10] || '—')}</td><td>${man(r[12])} ／ ${man(r[11])}</td><td>${escHtml(r[13] || '—')}</td></tr>`;
+    });
+    return html + `</tbody></table></div>`;
+  };
+
+  const avgLab = bc.head[9] || '月平均';
+  const liveLab = bc.head.slice(3, 9).find(x => /途中/.test(x));
+  el.innerHTML = `<div class="kpi-block"><h3 class="kpi-h">院の${escHtml(avgLab)}÷ 月予算</h3>${cards(bc)}</div>
+  <div class="kpi-block"><h3 class="kpi-h">院の予算と実績</h3>${table(bc, false)}</div>
+  <div class="kpi-block"><h3 class="kpi-h">個人の予算と実績</h3>${table(bp, true)}</div>
+  <div class="kpi-note">月ごとの数字の下の％は、その月の予算比です。月平均は確定した月だけで計算しています${liveLab ? '（' + escHtml(liveLab.replace('（途中）', '')) + 'は今日までの累計）' : ''}。院の実績にはサブスクの引き落とし分を含みます（個人には含みません）。色は月平均の予算比 🟢100以上・🟡80〜99・🔴79以下。📡 毎時更新</div>`;
 }
