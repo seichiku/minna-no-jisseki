@@ -628,3 +628,16 @@ details.more[open] > summary { margin-bottom: 20px; }
 .kh-table .kh-pct { display: block; font-size: 11px; color: var(--text-light); font-weight: 400; margin-top: 2px; }
 .kh-table td.kh-live { color: var(--text-light); }
 .kh-table td.kh-avg { font-weight: 700; }
+
+/* 個人ランキング（稼働率と、稼働率を上げる行動 2026-12-04）・個人利益（G=MQ-F）の決めた額 */
+.rank-table.rk-table { min-width: 860px; }
+.rank-table th.rk-grp { background: #075985; font-size: 11px; padding: 6px 8px; border-left: 1px solid rgba(255,255,255,.25); }
+.rank-table td.rk-sep { border-left: 2px solid var(--border); }
+.rank-table th.rk-sep { border-left: 1px solid rgba(255,255,255,.25); }
+.rk-big { font-size: 18px; font-weight: 800; }
+.rk-sub { display: block; font-size: 11px; color: var(--text-light); margin-top: 2px; }
+.rk-hit { color: #15803d; }
+.rk-gap { color: #b45309; font-weight: 700; }
+.rk-muted { color: var(--text-light); }
+.rank-table.rk-table td.rank-name, .rank-table.rk-table td.rank-clinic { white-space: nowrap; }
+@media (max-width: 640px) { .rk-big { font-size: 15px; } }

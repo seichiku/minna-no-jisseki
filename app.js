@@ -1651,8 +1651,9 @@ function renderClinicPages() {
       </div>` + tacticsCountsHtml(name);
     // 2026-10-29: 今月の状況の直後に「離反（目標11%）・あと何人」→ その対象者＝離客フォローリスト の順
     // 2026-11-02: 個人の日次2指標の直下に「トライアル枠（今月の残り）」
+    // 2026-12-04: 紹介の声かけの直下に「月1回の方への連絡」（日計表「月1回の方」タブの院×主担当）
     // 2026-11-04: 離反カードの直下に「先月来院・今月まだ」名簿（＝目標まであと◯人の対象者・来院すると毎時消える）→ 離客フォローリスト
-    el.innerHTML = pdBlockHtml(name, idx) + trialQuotaHtml(name) + shokaiGoalHtml(name) + actionLinksHtml(name) + month + rihanGoalHtml(name, p) + prevMonthListHtml(name) + rihanListHtml(name) + `
+    el.innerHTML = pdBlockHtml(name, idx) + trialQuotaHtml(name) + shokaiGoalHtml(name) + tsuki1Html(name) + actionLinksHtml(name) + month + rihanGoalHtml(name, p) + prevMonthListHtml(name) + rihanListHtml(name) + `
       <details class="more">
         <summary>月の推移・補助指標・件数の記録を見る</summary>
         ${detail}
@@ -2469,6 +2470,57 @@ async function loadPersonalRanking() {
     console.warn('提案ファネル読込失敗:', err);
     kpiPersonalError = true;
   }
+  // 行動チェック（個人ランキングの 次の予約✔・3ステップ✔・1日の来院数／各院ページ「月1回の方への連絡」。取得できなくても他は出す 2026-12-04）
+  try {
+    kpiKc = await fetchSheet(CONFIG.KPI.ANALYSIS_ID, CONFIG.KPI.KC_TAB);
+  } catch (err) {
+    console.warn('行動チェック 読込失敗:', err);
+    kpiKc = null;
+  }
+}
+
+// 分析シート「行動チェック」タブ（構築GAS kc_write_ が毎時更新 2026-12-04）
+//   日別ブロック: 日付 / 院 / 主担当 / 担当来院 / 次の予約✔ / 3ステップ✔　　月1回の方ブロック: 院 / 主担当 / 対象 / 伝えた / 当月に来院 / 月2回になった
+let kpiKc = null;
+function kcData() {
+  const g = kpiKc;
+  if (!g) return null;
+  const cell = (i, j) => String(((g[i] || [])[j]) == null ? '' : (g[i] || [])[j]).trim();
+  const daily = [], tsuki1 = [];
+  let mode = '';
+  for (let i = 0; i < g.length; i++) {
+    const a = cell(i, 0);
+    if (a === '日付') { mode = 'd'; continue; }
+    if (a.startsWith('月1回の方')) { mode = 't'; continue; }
+    if (!a) { mode = ''; continue; }
+    if (mode === 'd' && /^\d{4}-\d{2}-\d{2}$/.test(a)) daily.push({ d: a, clinic: cell(i, 1), staff: cell(i, 2), visits: kpiNum(cell(i, 3)), yoyaku: kpiNum(cell(i, 4)), step3: kpiNum(cell(i, 5)) });
+    else if (mode === 't') tsuki1.push({ clinic: a, staff: cell(i, 1), target: kpiNum(cell(i, 2)), told: kpiNum(cell(i, 3)), came: kpiNum(cell(i, 4)), twice: kpiNum(cell(i, 5)) });
+  }
+  const upd = (cell(0, 0).match(/更新\s*([\d\/]+\s+[\d:]+)/) || [])[1] || '';
+  return { daily, tsuki1, upd };
+}
+
+// 行動計画の末尾3列（決めた個人利益・1日の来院数・必要な稼働率。中継API v26 2026-12-04）
+//   → { month:'12月', by:{ 氏名:{ profit(円), visits(人), rate(%) } } }。未入力・読めない値は null。
+function planExtra() {
+  const out = { month: '', by: {} };
+  if (!kpiPlan) return out;
+  out.month = String((kpiPlan[0] || [])[3] || '').trim();
+  const num = v => {
+    const t = String(v == null ? '' : v).replace(/[−△▲]/g, '-').replace(/[^0-9.\-]/g, '');
+    if (t === '' || t === '-' || t === '.') return null;
+    const n = parseFloat(t);
+    return isNaN(n) ? null : n;
+  };
+  for (let i = 2; i < kpiPlan.length; i++) {
+    const r = kpiPlan[i] || [];
+    if (!r[0] || r.length < 14) continue;
+    const p = num(r[11]), v = num(r[12]);
+    let k = num(r[13]);
+    if (k != null) { if (k > 0 && k <= 1.5) k *= 100; else if (k > 150) k /= 100; }   // 0.68 や 6800% と入っていても 68% として読む
+    out.by[String(r[0]).trim()] = { profit: p == null ? null : Math.round(p * 10000), visits: v, rate: k };
+  }
+  return out;
 }
 
 // 提案ファネルの当月ブロックを集計 → { byStaff:{姓:{teian,clinic,breakdown}}, byClinic:{南砂:…}, total:{…}, monthLabel, upd }
@@ -2594,91 +2646,148 @@ function shokaiGoalHtml(name) {
       <div class="pd-note">目標＝社員旅行で決めた行動計画の月間目標・1日の目標。実績＝日計表の「紹介声かけ」✔。声をかけたら✔を入れると、次の毎時更新で数字が動きます。</div></div>`;
 }
 
+// 個人ランキング（2026-12-04 竹中指示: 12/2 全社総会で決めた行動計画を反映＝稼働率と、稼働率を上げる行動）
+//   各院「件数の記録」（提案・LINE発信・ロープレ・鍛錬・紹介の声かけ）とは重ねない。旧: 提案数と目標（2026-11-28）。
+//   期間＝当月1日〜昨日（当日は入力の途中なので入れない）。並び＝稼働率の高い順。
+//   稼働率＝「個人日次」の 施術コマ ÷（実労働h×6）。自分の目標・想定着地＝各自の育成シート「N月 行動計画」の 必要な稼働率・1日の来院数（planExtra）。
+//   1日の来院数（現在まで）＝担当来院 ÷ 来院のあった日数。担当来院・次の予約✔・3ステップ✔＝分析シート「行動チェック」タブ（kcData）。
 function renderPersonalRanking() {
   const el = document.getElementById('personalRankingBody');
   if (!el) return;
-  if (kpiPersonalError || !kpiPersonalGrid) {
-    el.innerHTML = `<div class="kpi-note">提案ファネル（分析シート）を読み込めませんでした。</div>`;
+  const pd = pdData();
+  if (!pd) {
+    el.innerHTML = `<div class="kpi-note">個人日次（分析シート）を読み込めませんでした。</div>`;
     return;
   }
-  const g = kpiPersonalGrid;
-  const cell = (i, j) => String(((g[i] || [])[j]) || '').trim();
-  // 1行目「提案ファネル（施術者別）　更新 M/d HH:mm」→ 更新時刻
-  const upd = (cell(0, 0).match(/更新\s*(\S+\s*\S+)/) || [])[1] || '';
-  // 最初の月ブロック＝当月。見出し行（A列「施術者」）の直前の行が月ラベル
-  let hi = -1;
-  for (let i = 0; i < g.length; i++) { if (cell(i, 0) === '施術者') { hi = i; break; } }
-  if (hi < 0) {
-    el.innerHTML = `<div class="kpi-note">提案ファネルのデータがまだありません（13時・21時の更新後に表示されます）。</div>`;
+  const today = dayKey(0), ym = today.slice(0, 7), mNum = Number(ym.slice(5));
+  const hide = (CONFIG.KPI.HIDE_STAFF || []).concat(CONFIG.KPI.GMQF_HIDE || []);
+  const ORDER = ['南砂', '塩浜', '東砂'];
+  const by = {};
+  let lastDay = '';
+  Object.keys(pd.by).forEach(clinic => Object.keys(pd.by[clinic]).forEach(d => {
+    if (d.slice(0, 7) !== ym || d >= today) return;
+    pd.by[clinic][d].forEach(x => {
+      if (hide.includes(x.staff) || !(x.hours > 0 || x.koma > 0)) return;
+      const p = by[x.staff] || (by[x.staff] = { staff: x.staff, hours: 0, koma: 0, clinics: {}, visits: 0, yoyaku: 0, step3: 0, days: {} });
+      p.hours += x.hours; p.koma += x.koma; p.clinics[clinic] = 1;
+      if (d > lastDay) lastDay = d;
+    });
+  }));
+  const list = Object.values(by);
+  if (!list.length) {
+    el.innerHTML = `<div class="kpi-note">今月の実績は、最初の診療日が終わると表示されます（当日分は入力の途中なので入れていません）。</div>`;
     return;
   }
-  const monthLabel = hi > 0 ? cell(hi - 1, 0) : '';
-  const rows = [], totals = [];
-  for (let i = hi + 1; i < g.length; i++) {
-    const a = cell(i, 0);
-    if (!a) break;                                   // 空行＝ブロック終端
-    if (a === '院 合計' || a === '全社') { totals.push(g[i]); continue; }
-    rows.push(g[i]);
-  }
-  // 列: 0施術者 1院 2担当来院 3判定可能行 4入力率 5提案あり 6提案率（7以降の実行・成約・集計中は表示しない 2026-11-28 竹中指示）
-  // 目標＝各自の育成シート「N月 行動計画」の提案の月間目標（kpiPlan: [氏名, 目標×5, 実績×5]。提案の目標は1列目）。
-  //   行動計画の月が提案ファネルの月と違うとき・計画が無い人は「—」。
-  const d = v => (v == null || String(v).trim() === '') ? '—' : String(v);
-  const goals = {};
-  const planMonth = String(((kpiPlan && kpiPlan[0]) || [])[3] || '').trim();
-  if (kpiPlan && planMonth && monthLabel.includes('年' + planMonth)) {
-    for (let i = 2; i < kpiPlan.length; i++) {
-      const r = kpiPlan[i] || [];
-      const n = parseFloat(String(r[1] == null ? '' : r[1]).replace(/,/g, ''));
-      if (r[0] && n > 0) goals[String(r[0]).trim()] = n;
-    }
-  }
-  const goalCells = (teian, goal) => {
-    if (!goal) return '<td>—</td><td>—</td>';
-    const pct = Math.round((parseFloat(String(teian).replace(/,/g, '')) || 0) / goal * 100);
-    return `<td>${goal}</td><td class="rank-sales">${pct}%</td>`;
+  const kc = kcData();
+  if (kc) kc.daily.forEach(x => {
+    const p = by[x.staff];
+    if (!p || x.d.slice(0, 7) !== ym || x.d >= today) return;
+    p.visits += x.visits; p.yoyaku += x.yoyaku; p.step3 += x.step3;
+    if (x.visits > 0) p.days[x.d] = 1;
+  });
+  const plan = planExtra();
+  const planOk = plan.month === mNum + '月';
+  const r1 = v => Math.round(v * 10) / 10;
+  list.forEach(p => {
+    p.rate = p.hours > 0 ? p.koma / (p.hours * 6) * 100 : null;
+    const nDays = Object.keys(p.days).length;
+    p.perDay = (kc && nDays > 0) ? r1(p.visits / nDays) : null;
+    const e = planOk ? plan.by[p.staff] : null;
+    p.goalRate = (e && e.rate != null) ? Math.round(e.rate) : null;
+    p.goalVisits = (e && e.visits != null) ? r1(e.visits) : null;
+    p.clinic = ORDER.filter(c => p.clinics[c]).join('・');
+  });
+  list.sort((a, b) => (b.rate == null ? -1 : b.rate) - (a.rate == null ? -1 : a.rate));
+  const dash = '<span class="rk-muted">—</span>';
+  const pct = v => Math.round(v) + '%';
+  const goalCell = p => {
+    if (p.goalRate == null) return `${dash}<span class="rk-sub">行動計画が未入力</span>`;
+    if (p.rate == null) return `${p.goalRate}%`;
+    const gap = p.goalRate - Math.round(p.rate);
+    return `${p.goalRate}%<span class="rk-sub ${gap <= 0 ? 'rk-hit' : 'rk-gap'}">${gap <= 0 ? '達成中' : 'あと' + gap + 'ポイント'}</span>`;
   };
-  let html = `<div class="kpi-note" style="margin-bottom:8px">${monthLabel.replace(/（.*$/, '')}${upd ? `　📡 更新 ${upd}` : ''}</div>
-  <div class="kpi-note" style="margin-bottom:8px">提案＝日計表の「提案」列に入れた件数／目標＝社員旅行で決めた行動計画の月間目標／達成度＝提案÷目標／提案率＝提案÷入力済みの来院／入力率＝担当した来院のうち「提案」列を入力した割合（「提案なし」も入力済み。空欄だけが未入力）</div>`;
-  html += `<div class="rank-table-wrap"><table class="rank-table">
-    <thead><tr>
-      <th>順位</th><th>施術者</th><th>院</th><th>提案</th><th>目標</th><th>達成度</th>
-      <th>提案率</th><th>担当来院</th><th>入力率</th>
-    </tr></thead><tbody>`;
-  let pos = 0, goalSum = 0;
-  rows.forEach(r => {
-    const staff = String(r[0] || '').trim();
-    if ((CONFIG.KPI.HIDE_STAFF || []).includes(staff)) return;
-    pos++;
-    goalSum += goals[staff] || 0;
+  const diffCell = (cur, goal) => {
+    if (cur == null || goal == null) return dash;
+    const d = r1(cur - goal);
+    return `<span class="rk-big ${d >= 0 ? 'rk-hit' : 'rk-gap'}">${d >= 0 ? '＋' : '−'}${Math.abs(d).toFixed(1)}人</span>`;
+  };
+  const visitCells = (cur, goal) => `<td class="rk-sep">${cur == null ? dash : `<span class="rk-big">${cur.toFixed(1)}人</span>`}</td>
+      <td>${goal == null ? dash : goal.toFixed(1) + '人'}</td>
+      <td>${diffCell(cur, goal)}</td>`;
+  const checkCells = p => {
+    if (!kc || !p.visits) return `<td class="rk-sep">${dash}</td><td>${dash}</td>`;
+    return `<td class="rk-sep"><span class="rk-big">${pct(p.yoyaku / p.visits * 100)}</span><span class="rk-sub">予約なしで帰った方 ${p.visits - p.yoyaku}人</span></td>
+      <td><span class="rk-big">${pct(p.step3 / p.visits * 100)}</span><span class="rk-sub">${p.step3} / ${p.visits}回</span></td>`;
+  };
+  let html = `<div class="kpi-note" style="margin-bottom:8px">${ym.slice(0, 4)}年${mNum}月（1日〜${Number(lastDay.slice(8))}日）　並び＝今月の稼働率が高い順　📡 毎時更新</div>
+  <div class="kpi-note" style="margin-bottom:8px">想定着地＝${mNum}月行動計画の「1日の来院数」（決めた個人利益に届く人数）／次の予約✔・3ステップ✔＝日計表のチェック／当日分は入力の途中なので入れていません</div>
+  <div class="rank-table-wrap"><table class="rank-table rk-table">
+    <thead>
+      <tr><th rowspan="2">順位</th><th rowspan="2">施術者</th><th rowspan="2">院</th>
+        <th class="rk-grp" colspan="2">稼働率</th><th class="rk-grp" colspan="3">1日の来院数</th><th class="rk-grp" colspan="2">稼働率を上げる行動</th></tr>
+      <tr><th class="rk-sep">今月</th><th>自分の目標</th>
+        <th class="rk-sep">現在まで</th><th>想定着地</th><th>差分</th>
+        <th class="rk-sep">次の予約✔</th><th>3ステップ✔</th></tr>
+    </thead><tbody>`;
+  const tot = { hours: 0, koma: 0, visits: 0, yoyaku: 0, step3: 0, cur: 0, goal: 0, curN: 0, goalN: 0 };
+  list.forEach((p, k) => {
+    const pos = k + 1;
     const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : String(pos);
+    const hit = p.rate != null && p.goalRate != null && Math.round(p.rate) >= p.goalRate;
+    tot.hours += p.hours; tot.koma += p.koma; tot.visits += p.visits; tot.yoyaku += p.yoyaku; tot.step3 += p.step3;
+    if (p.perDay != null) { tot.cur += p.perDay; tot.curN++; }
+    if (p.goalVisits != null) { tot.goal += p.goalVisits; tot.goalN++; }
     html += `<tr>
       <td class="rank-pos">${medal}</td>
-      <td class="rank-name">${staff}</td>
-      <td class="rank-clinic">${d(r[1])}</td>
-      <td class="rank-sales">${d(r[5])}</td>
-      ${goalCells(r[5], goals[staff])}
-      <td>${d(r[6])}</td>
-      <td>${d(r[2])}</td>
-      <td>${d(r[4])}</td>
+      <td class="rank-name">${escHtml(p.staff)}</td>
+      <td class="rank-clinic">${escHtml(p.clinic)}</td>
+      <td class="rk-sep">${p.rate == null ? dash : `<span class="rk-big${hit ? ' rk-hit' : ''}">${pct(p.rate)}</span>`}</td>
+      <td>${goalCell(p)}</td>
+      ${visitCells(p.perDay, p.goalVisits)}
+      ${checkCells(p)}
     </tr>`;
   });
-  // 院 合計は目標を出さない（3院を回る人の目標を院に分けられないため）。全社＝目標のある人の合計
-  totals.forEach(r => {
-    const a = String(r[0] || '').trim();
-    html += `<tr class="rank-total">
-      <td></td>
-      <td class="rank-name">${a === '全社' ? '全社' : '院 合計'}</td>
-      <td class="rank-clinic">${d(r[1])}</td>
-      <td class="rank-sales">${d(r[5])}</td>
-      ${goalCells(r[5], a === '全社' ? goalSum : 0)}
-      <td>${d(r[6])}</td>
-      <td>${d(r[2])}</td>
-      <td>${d(r[4])}</td>
+  const n = list.length;
+  html += `<tr class="rank-total">
+      <td></td><td class="rank-name">${n}名</td><td class="rank-clinic"></td>
+      <td class="rk-sep">${tot.hours > 0 ? `<span class="rk-big">${pct(tot.koma / (tot.hours * 6) * 100)}</span>` : dash}</td>
+      <td>${dash}</td>
+      ${visitCells(tot.curN === n ? r1(tot.cur) : null, tot.goalN === n ? r1(tot.goal) : null)}
+      ${checkCells(tot)}
     </tr>`;
-  });
   html += `</tbody></table></div>`;
   el.innerHTML = html;
+}
+
+// 月1回の方への連絡 — 各院ページ「紹介の声かけ」の直下（2026-12-04 竹中指示）
+//   元データ＝分析シート「行動チェック」タブの「月1回の方」ブロック（各院の日計表「月1回の方」タブを 院×主担当 で数えたもの）。
+//   日計表にタブが無い月はブロックごと出さない。HIDE_STAFF・「他」は「そのほか」にまとめる（院の合計は日計表のタブと同じ人数）。
+function tsuki1Html(name) {
+  const kc = kcData();
+  if (!kc) return '';
+  const rows = kc.tsuki1.filter(x => x.clinic === name);
+  if (!rows.length) return '';
+  const hide = CONFIG.KPI.HIDE_STAFF || [];
+  const keys = ['target', 'told', 'came', 'twice'];
+  const list = [], other = { staff: 'そのほか', target: 0, told: 0, came: 0, twice: 0 }, tot = { target: 0, told: 0, came: 0, twice: 0 };
+  rows.forEach(x => {
+    keys.forEach(k => { tot[k] += x[k]; });
+    if (hide.includes(x.staff) || x.staff === '他' || x.staff === '（担当なし）') keys.forEach(k => { other[k] += x[k]; });
+    else list.push(x);
+  });
+  list.sort((a, b) => b.target - a.target);
+  if (other.target) list.push(other);
+  const tr = (label, x, bold) => `<tr${bold ? ' style="font-weight:700"' : ''}><td class="ft-label">${escHtml(label)}</td>
+      <td><span class="pd-val">${x.target}</span><span class="pd-sub">人</span></td>
+      <td><span class="pd-val${x.target > 0 && x.told >= x.target ? ' hit' : ''}">${x.told}</span><span class="pd-sub">人</span></td>
+      <td><span class="pd-val">${x.came}</span><span class="pd-sub">人</span></td>
+      <td><span class="pd-val">${x.twice}</span><span class="pd-sub">人</span></td></tr>`;
+  return `<div class="kpi-block"><h3 class="kpi-h">月1回の方への連絡<span class="pd-goal">${kc.upd ? `更新 ${escHtml(kc.upd)}・` : ''}毎時更新</span></h3>
+      <div class="flow-table-wrap"><table class="flow-table pd-table" style="table-layout:fixed;width:100%"><colgroup><col style="width:20%"><col style="width:20%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
+        <thead><tr><th>主担当</th><th>対象</th><th>伝えた</th><th>今月 来院した</th><th>月2回になった</th></tr></thead>
+        <tbody>${list.map(x => tr(x.staff, x, false)).join('')}${tr(`${name} 合計`, tot, true)}</tbody>
+      </table></div>
+      <div class="pd-note">対象＝先月の来院が1回だけの既存の方。日計表の「月1回の方」タブで、次回の目安を伝えた日を「伝えた日」に入れると、次の毎時更新で数字が動きます。</div></div>`;
 }
 
 // ============================================================
@@ -2732,12 +2841,27 @@ function renderGmqf() {
   const signed = n => (n < 0 ? '−' : '') + yenFmt(Math.abs(n));
   const title = cell(0, 0).replace(/^.*｜/, '');
   const mRate = cell(4, 1), fixed = cell(5, 1);
+  // N月に決めた個人利益（各自の育成シート「N月 行動計画」・12/2 全社総会）2026-12-04 竹中指示。表の月と行動計画の月が同じときだけ出す
+  const plan = planExtra();
+  const planOn = !!plan.month && title.includes('年' + plan.month);
+  const kime = st => (planOn && plan.by[st] && plan.by[st].profit != null) ? plan.by[st].profit : null;
+  const withK = list.filter(x => kime(x.staff) != null);
+  let kimeHtml = '';
+  if (withK.length) {
+    const sumK = withK.reduce((t, x) => t + kime(x.staff), 0), sumG = withK.reduce((t, x) => t + x.g, 0), gapK = sumK - sumG;
+    kimeHtml = `<div class="kpi-block"><h3 class="kpi-h">${escHtml(plan.month)}に決めた個人利益（${withK.length}名合計）</h3>
+    <div class="kpi-cards" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+      <div class="kpi-card"><div class="kpi-card-label">決めた額（${withK.length}名合計）</div><div class="kpi-card-big">${signed(sumK)}</div><div class="kpi-card-sub">各自が行動計画で決めた額の合計</div></div>
+      <div class="kpi-card budget-${gapK <= 0 ? 'green' : (sumG >= 0 ? 'yellow' : 'red')}"><div class="kpi-card-label">着地予想（${withK.length}名合計）</div><div class="kpi-card-big">${signed(sumG)}</div><div class="kpi-card-sub">今のペースで月末まで進んだ場合</div></div>
+      <div class="kpi-card"><div class="kpi-card-label">決めた額まで</div><div class="kpi-card-big">${gapK <= 0 ? '達成' : 'あと ' + yenFmt(gapK)}</div><div class="kpi-card-sub">${withK.length}名合計</div></div>
+    </div></div>`;
+  }
   // 冒頭＝表示している人数の平均（目標と着地予想）2026-11-20 竹中指示
   const avgG = Math.round(list.reduce((t, x) => t + x.g, 0) / list.length);
   const avgProj = Math.round(list.reduce((t, x) => t + x.proj, 0) / list.length);
   const avgGap = goal - avgG;
   const avgBand = avgGap <= 0 ? 'green' : (avgG >= 0 ? 'yellow' : 'red');
-  let html = `<div class="kpi-block"><h3 class="kpi-h">${list.length}人平均の個人利益</h3>
+  let html = kimeHtml + `<div class="kpi-block"><h3 class="kpi-h">${list.length}人平均の個人利益</h3>
     <div class="kpi-cards" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
       <div class="kpi-card"><div class="kpi-card-label">目標</div><div class="kpi-card-big">${yenFmt(goal)}</div><div class="kpi-card-sub">個人利益 1人あたり</div></div>
       <div class="kpi-card budget-${avgBand}"><div class="kpi-card-label">着地予想（${list.length}人平均）</div><div class="kpi-card-big">${signed(avgG)}</div><div class="kpi-card-sub">個人売上の着地予想 平均 ${yenFmt(avgProj)}</div></div>
@@ -2746,17 +2870,19 @@ function renderGmqf() {
   <div class="kpi-note" style="margin-bottom:8px">${escHtml(title)}　📡 毎時更新</div>
   <div class="kpi-note" style="margin-bottom:8px">個人利益（G）＝個人売上 × ${escHtml(mRate || '87%')} − 固定費 ${escHtml(fixed || '¥1,000,000')}。月の途中なので、今のペースで月末まで進んだ場合の予想で並べています。目標は個人利益 ${yenFmt(goal)}。</div>
   <div class="rank-table-wrap"><table class="rank-table">
-    <thead><tr><th>順位</th><th>施術者</th><th>院</th><th>個人利益（予想）</th><th>20万円まで</th><th>個人売上（予想）</th><th>予想稼働率</th><th>予想コマ単価</th></tr></thead><tbody>`;
+    <thead><tr><th>順位</th><th>施術者</th><th>院</th><th>個人利益（予想）</th>${withK.length ? `<th class="rk-sep">${escHtml(plan.month)}に決めた額</th><th>決めた額まで</th>` : ''}<th${withK.length ? ' class="rk-sep"' : ''}>20万円まで</th><th>個人売上（予想）</th><th>予想稼働率</th><th>予想コマ単価</th></tr></thead><tbody>`;
   list.forEach((x, k) => {
     const pos = k + 1;
     const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : String(pos);
     const gap = goal - x.g;
+    const kk = kime(x.staff);
     html += `<tr class="${gap <= 0 ? 'rank-green' : ''}">
       <td class="rank-pos">${medal}</td>
       <td class="rank-name">${escHtml(x.staff)}</td>
       <td class="rank-clinic">${escHtml(x.clinic)}</td>
       <td class="rank-sales"${x.g < 0 ? ' style="color:#b91c1c"' : ''}>${signed(x.g)}</td>
-      <td>${gap <= 0 ? '達成' : 'あと ' + yenFmt(gap)}</td>
+      ${withK.length ? (kk == null ? '<td class="rk-sep">—</td><td>—</td>' : `<td class="rk-sep" style="font-weight:700">${signed(kk)}</td><td>${kk - x.g <= 0 ? '達成' : 'あと ' + yenFmt(kk - x.g)}</td>`) : ''}
+      <td${withK.length ? ' class="rk-sep"' : ''}>${gap <= 0 ? '達成' : 'あと ' + yenFmt(gap)}</td>
       <td>${yenFmt(x.proj)}</td>
       <td>${escHtml(x.rate || '—')}</td>
       <td>${escHtml(x.unit || '—')}</td>

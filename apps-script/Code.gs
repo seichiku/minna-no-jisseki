@@ -77,6 +77,7 @@ var SHEET_SPECS = [
   [ANALYSIS_ID, '提案ファネル'],        // 提案→実行→成約の施術者別ファネル（個人ランキングタブの表示元 2026-10-08）
   [ANALYSIS_ID, 'G=MQ-F'],              // 個人利益（G=MQ-F）ランキング＝施術者別の着地予測G・稼働率・コマ単価（2026-11-20）
   [ANALYSIS_ID, '下半期'],              // 下半期（7〜12月）の院予算・個人予算と実績＝構築GAS kh_build_ が毎時書くタブ（みんなの実績「下半期」タブ 2026-12-01）
+  [ANALYSIS_ID, '行動チェック'],        // 日別×院×主担当の担当来院・次の予約✔・3ステップ✔ と、月1回の方（院×主担当）＝構築GAS kc_write_ が毎時書くタブ（個人ランキング・各院ページ 2026-12-04）
   [ANALYSIS_ID, '個人日次'],            // 日別×院×施術者の実労働h・コマ・個人売上（各院ページの日次 稼働率・コマ単価 2026-09-30）
   [MASTER_ID,   '顧客マスタ'],           // 離客フォローリスト（氏名×院×最終来院日）
   [ANALYSIS_ID, 'モニタ_患者名簿'],      // 「先月来院・今月まだ」名簿（構築GAS rihanCounts_ が毎時書く非表示タブ。当月の「YYYY-MM|院|離客1」列だけ返す 2026-11-04）
@@ -318,13 +319,14 @@ function readIkuseiTactics_() {
 // 「N月合計」行の実績（提案D・LINE F・ロープレG・鍛錬H・紹介の声かけI）を全員分まとめて返す（2026-11-12 竹中指示）。
 // 行はA列の見出しで探す（行位置が動いても読める）。タブが無い人は行を出さない（LPは「計画なし」と表示）。
 // 0行目=[ラベル, 読めた人, 読めなかった人, 月]／1行目=見出し／以降 [氏名, 目標×5, 実績×5]。
+// 2026-12-04 竹中指示: 末尾に3列足す＝総会で決めた個人利益（H列「N月の個人利益」）・1日の来院数・必要な稼働率（表示値のまま。未入力は ''）。
 function readIkuseiPlan_() {
   var month = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M') + '月';
   var labels = ['提案', 'LINE発信', 'ロープレ', '鍛錬', '紹介の声かけ'];
   var okNames = [], ngNames = [];
   var out = [
     ['行動計画（育成シート・全員統合）', '', '', month],
-    ['担当者'].concat(labels.map(function (l) { return l + ' 目標'; }), labels.map(function (l) { return l + ' 実績'; }))
+    ['担当者'].concat(labels.map(function (l) { return l + ' 目標'; }), labels.map(function (l) { return l + ' 実績'; }), ['決めた個人利益', '1日の来院数', '必要な稼働率'])
   ];
   for (var i = 0; i < IKUSEI.length; i++) {
     var p = IKUSEI[i];
@@ -333,14 +335,19 @@ function readIkuseiPlan_() {
       if (!sh) continue;
       var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 80), 9).getDisplayValues();
       var goals = ['', '', '', '', ''], total = null;
+      var ex = ['', '', ''];
       for (var r = 0; r < v.length; r++) {
         var a = String(v[r][0] || '').trim();
         var k = labels.indexOf(a);
         if (k >= 0 && goals[k] === '') goals[k] = String(v[r][2] || '').trim();
         if (a === month + '合計') total = v[r];
+        var f = String(v[r][5] || '').trim(), hv = String(v[r][7] || '').trim();   // F列の見出し・H列の値
+        if (ex[0] === '' && f.indexOf('個人利益') >= 0 && f.indexOf('入力') >= 0) ex[0] = hv;
+        else if (ex[1] === '' && /[1１]日の来院数/.test(f)) ex[1] = hv;
+        else if (ex[2] === '' && f.indexOf('必要な稼働率') >= 0) ex[2] = hv;
       }
       if (!total) { ngNames.push(p.name + '(合計行なし)'); continue; }
-      out.push([p.name].concat(goals, [total[3], total[5], total[6], total[7], total[8]]));
+      out.push([p.name].concat(goals, [total[3], total[5], total[6], total[7], total[8]], ex));
       okNames.push(p.name);
     } catch (e) {
       ngNames.push(p.name);
