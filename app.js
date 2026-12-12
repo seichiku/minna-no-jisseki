@@ -1651,9 +1651,10 @@ function renderClinicPages() {
       </div>` + tacticsCountsHtml(name);
     // 2026-10-29: 今月の状況の直後に「離反（目標11%）・あと何人」→ その対象者＝離客フォローリスト の順
     // 2026-11-02: 個人の日次2指標の直下に「トライアル枠（今月の残り）」
-    // 2026-12-04: 紹介の声かけの直下に「月1回の方への連絡」（日計表「月1回の方」タブの院×主担当）
+    // 2026-12-04: トライアル枠の直下に「月1回の方への連絡」（日計表「月1回の方」タブの院×主担当）
+    // 2026-12-12: 「紹介の声かけ（目標と実績）」は一旦外す（竹中指示）。戻すときは trialQuotaHtml(name) の後ろに + shokaiGoalHtml(name) を入れる
     // 2026-11-04: 離反カードの直下に「先月来院・今月まだ」名簿（＝目標まであと◯人の対象者・来院すると毎時消える）→ 離客フォローリスト
-    el.innerHTML = pdBlockHtml(name, idx) + trialQuotaHtml(name) + shokaiGoalHtml(name) + tsuki1Html(name) + actionLinksHtml(name) + month + rihanGoalHtml(name, p) + prevMonthListHtml(name) + rihanListHtml(name) + `
+    el.innerHTML = pdBlockHtml(name, idx) + trialQuotaHtml(name) + tsuki1Html(name) + actionLinksHtml(name) + month + rihanGoalHtml(name, p) + prevMonthListHtml(name) + rihanListHtml(name) + `
       <details class="more">
         <summary>月の推移・補助指標・件数の記録を見る</summary>
         ${detail}
