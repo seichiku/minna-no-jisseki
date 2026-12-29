@@ -1996,15 +1996,27 @@ function renderKpiLeading() {
 
   // ④ 鍼灸保険 獲得数（院別）＝10月に鍼灸保険の来院が無く、11月以降に鍼灸保険で来院した実人数
   //   （フロー（3院）「鍼灸保険 新規獲得数(10月比)」行。構築GASが毎時集計 2026-11-12）
+  //   2026-12-30 竹中指示: 獲得数（始めた方の累計）を「母数を増やす人数」の目標と比べていたため、ストックの
+  //   受診者数（当月の実人数・目標＝母数）と達成の出方が食い違っていた。→ 獲得数は人数だけ出し、
+  //   目標と色はストックと同じ「受診者数 ÷ 母数の目標」にそろえる（数字も同じ行から読む）。
   const A = CONFIG.KPI.ACU_GOAL || { clinics: {} };
   const m = flowMetric('鍼灸保険 新規獲得数(10月比)');
+  const mNow = flowMetric('鍼灸保険 受診者数(実人数)');
   const bottom = CONFIG.KPI.CLINICS.map(c => {
     const g = (A.clinics || {})[c] || {};
-    const goal = (g.goal || 0) - (g.base || 0);
-    if (!m || !/\d/.test(String(m[c]))) return card('', `鍼灸保険 獲得数（${c}）`, '—', `${goal}人`, wait);
-    const got = kpiNum(m[c]);
-    return card(got >= goal ? 'green' : (got > 0 ? 'yellow' : 'red'), `鍼灸保険 獲得数（${c}）`, `${got}人`, `${goal}人`,
-      '11月以降に新しく受け始めた方');
+    const goal = g.goal || 0;
+    const hasGot = m && /\d/.test(String(m[c])), hasNow = mNow && /\d/.test(String(mNow[c]));
+    if (!hasGot && !hasNow) return card('', `鍼灸保険 獲得数（${c}）`, '—', `${goal}人`, wait);
+    const now = hasNow ? kpiNum(mNow[c]) : null;
+    const remain = now == null ? null : Math.max(0, goal - now);
+    const band = now == null ? '' : (remain === 0 ? 'green' : (now >= goal * 0.8 ? 'yellow' : 'red'));
+    const nowLine = now == null ? '' : `<div class="kpi-card-sub">受診者数 <b>${now}人</b> ／ ${escHtml(A.label || '')}の目標 ${goal}人（${remain === 0 ? '達成' : 'あと' + remain + '人'}） ${sig(band)}</div>`;
+    return `<div class="kpi-card ${band ? 'budget-' + band : ''}">
+      <div class="kpi-card-label">鍼灸保険 獲得数（${c}）</div>
+      <div class="kpi-card-big${hasGot ? '' : ' muted'}">${hasGot ? kpiNum(m[c]) + '人' : '—'}</div>
+      <div class="kpi-card-sub">11月以降に新しく受け始めた方</div>
+      ${nowLine}
+    </div>`;
   }).join('');
 
   el.innerHTML = `<div class="kpi-cards">${top}</div><div class="kpi-cards" style="margin-top:14px">${bottom}</div>`
@@ -2398,7 +2410,7 @@ function renderKpiPersonalTable() {
     return;
   }
   const rows = [];
-  let sumBudget = 0, sumSales = 0;
+  let sumBudget = 0, sumSales = 0, nBudget = 0, sumShown = 0;
   for (let i = hi + 1; i < kpiRankGrid.length; i++) {
     const r = kpiRankGrid[i] || [];
     const staff = String(r[1] || '').trim();
@@ -2406,6 +2418,7 @@ function renderKpiPersonalTable() {
     if ((CONFIG.KPI.HIDE_STAFF || []).includes(staff)) continue;
     const clinicStr = String(r[2] || '').trim();
     const sales = kpiNum(r[3]);
+    sumShown += sales;
     const budget = r.length > 12 ? kpiNum(r[12]) : 0;
     let prog = null;
     for (const c of clinicStr.split(/[・,、\/]/)) {
@@ -2414,7 +2427,7 @@ function renderKpiPersonalTable() {
     }
     let band = 'gray', sig = '—', budPct = '—', gapHtml = '—';
     if (budget > 0) {
-      sumBudget += budget; sumSales += sales;
+      sumBudget += budget; sumSales += sales; nBudget++;
       budPct = Math.round(sales / budget * 100) + '%';
       const paceTarget = (prog && prog.total > 0) ? Math.round(budget / prog.total * prog.elapsed) : 0;
       if (paceTarget > 0) {
@@ -2439,19 +2452,39 @@ function renderKpiPersonalTable() {
     el.innerHTML = `<div class="kpi-note">今月の個人実績はまだありません（毎時更新）。</div>`;
     return;
   }
+  // 2026-12-30 竹中指示: 合計行が「院別ペース」の合計と食い違って見えた（予算は同じ・実績は予算のある人だけ）。
+  //   → 合計は「予算のあるN名の合計」と名前を付け、その下に「そのほか」（表に出していない売上＝担当なしなど）と
+  //     「院の合計」（院別ペースの3院合計と同じ数字）を足して、上から順に足すと院の合計になるようにする。
   const totalGap = sumBudget - sumSales;
-  const totalRow = sumBudget > 0 ? `<tr class="rank-total">
-      <td class="rank-name">合計</td><td></td>
+  const gapCell = g => g > 0 ? yenFmt(g) : '達成 +' + yenFmt(-g);
+  let totalRow = sumBudget > 0 ? `<tr class="rank-total">
+      <td class="rank-name">予算のある${nBudget}名の合計</td><td></td>
       <td>${yenFmt(sumBudget)}</td>
       <td class="rank-sales">${yenFmt(sumSales)}</td>
       <td>${Math.round(sumSales / sumBudget * 100)}%</td>
-      <td>${totalGap > 0 ? yenFmt(totalGap) : '達成 +' + yenFmt(-totalGap)}</td>
+      <td>${gapCell(totalGap)}</td>
       <td></td>
     </tr>` : '';
+  const cp = companyPace();
+  if (cp && cp.budget > 0) {
+    const rest = cp.actual - sumShown;
+    if (rest > 0) totalRow += `<tr>
+      <td class="rank-name">そのほか</td><td class="rank-clinic">担当なしなど</td>
+      <td>—</td><td class="rank-sales">${yenFmt(rest)}</td><td>—</td><td>—</td><td>—</td>
+    </tr>`;
+    totalRow += `<tr class="rank-total">
+      <td class="rank-name">院の合計</td><td class="rank-clinic">3院</td>
+      <td>${yenFmt(cp.budget)}</td>
+      <td class="rank-sales">${yenFmt(cp.actual)}</td>
+      <td>${Math.round(cp.actual / cp.budget * 100)}%</td>
+      <td>${gapCell(cp.budget - cp.actual)}</td>
+      <td>${paceSig(cp.pacePct)} ${cp.pacePct}%</td>
+    </tr>`;
+  }
   el.innerHTML = `<div class="rank-table-wrap"><table class="rank-table personal-table">
     <thead><tr><th>施術者</th><th>院</th><th>個人予算</th><th>現在</th><th>予算比</th><th>予算まで あと</th><th>ペース</th></tr></thead>
     <tbody>${rows.join('')}${totalRow}</tbody></table></div>
-    <div class="kpi-note" style="margin-top:6px">予算＝日計表「スタッフマスタ」の個人予算（兼務は各院の合算）／現在＝当月の個人売上／ペース＝今日までの予定額に対する割合 🟢100以上・🟡80〜99・🔴79以下</div>`;
+    <div class="kpi-note" style="margin-top:6px">予算＝日計表「スタッフマスタ」の個人予算（兼務は各院の合算）／現在＝当月の個人売上／院の合計＝上の院別ペースの3院合計／ペース＝今日までの予定額に対する割合 🟢100以上・🟡80〜99・🔴79以下</div>`;
 }
 
 // ============================================================
