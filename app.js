@@ -2928,8 +2928,8 @@ function renderGmqf() {
 }
 
 // ============================================================
-// 下半期（2026-12-01 竹中指示）＝分析シート「下半期」タブ（構築GAS kh_build_ が毎時更新）をそのまま表示
-//   列（院・個人とも同じ）: 0名前 1所属院 2月予算 3〜8＝7〜12月 9月平均（確定した月） 10月平均の予算比 11半期予算 12半期実績 13半期達成度
+// 上半期（2027-01-01 竹中指示で下半期から入れ替え。変数名は kahanki のまま）＝分析シート「上半期」タブ（構築GAS kh_build_ が毎時更新）をそのまま表示
+//   列（院・個人とも同じ）: 0名前 1所属院 2月予算 3〜8＝1〜6月 9月平均（確定した月） 10月平均の予算比 11半期予算 12半期実績 13半期達成度
 //   色＝月平均の予算比（🟢100以上／🟡80〜99／🔴79以下＝ほかの表と同じ区切り）。今月（途中）は予算比を出さない。
 // ============================================================
 let kpiKahankiGrid = null;
@@ -2940,7 +2940,7 @@ async function loadKahanki() {
     kpiKahankiGrid = await fetchSheet(CONFIG.KPI.ANALYSIS_ID, CONFIG.KPI.KAHANKI_TAB);
     kpiKahankiError = false;
   } catch (err) {
-    console.warn('下半期 読込失敗:', err);
+    console.warn('上半期 読込失敗:', err);
     kpiKahankiError = true;
   }
 }
@@ -2949,7 +2949,7 @@ function renderKahanki() {
   const el = document.getElementById('kahankiBody');
   if (!el) return;
   if (kpiKahankiError || !kpiKahankiGrid) {
-    el.innerHTML = `<div class="kpi-note">下半期（分析シート）を読み込めませんでした。</div>`;
+    el.innerHTML = `<div class="kpi-note">上半期（分析シート）を読み込めませんでした。</div>`;
     return;
   }
   const g = kpiKahankiGrid;
@@ -2964,7 +2964,7 @@ function renderKahanki() {
   };
   const bc = block('院'), bp = block('施術者');
   if (!bc || !bp) {
-    el.innerHTML = `<div class="kpi-note">下半期のデータがまだありません（毎時更新）。</div>`;
+    el.innerHTML = `<div class="kpi-note">上半期のデータがまだありません（毎時更新）。</div>`;
     return;
   }
   const man = s => (s === '' || s == null) ? '—' : (Math.round(kpiNum(s) / 1000) / 10).toFixed(1) + '万';
